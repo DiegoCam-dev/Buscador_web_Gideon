@@ -1,0 +1,403 @@
+% ==============================================================================
+% Documentación Técnica - Formato Springer LNCS (llncs)
+% Proyecto: Gideon - Motor de Búsqueda Académico Híbrido (BM25 + PageRank)
+% ==============================================================================
+\documentclass[runningheads]{llncs}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, calc}
+\sloppy
+
+\hypersetup{
+	colorlinks=true,
+	linkcolor=blue!60!black,
+	urlcolor=blue!60!black,
+	citecolor=blue!60!black
+}
+
+\lstset{
+	basicstyle=\ttfamily\footnotesize,
+	breaklines=true,
+	frame=single,
+	backgroundcolor=\color{gray!6},
+	keywordstyle=\color{blue!70!black}\bfseries,
+	commentstyle=\color{green!45!black}\itshape,
+	stringstyle=\color{orange!65!black},
+	showstringspaces=false
+}
+
+\begin{document}
+	
+	\title{Gideon: Arquitectura, Funcionamiento Interno y Flujo de Consultas de un Motor de Búsqueda Híbrido con BM25 y PageRank}
+	\titlerunning{Gideon: Motor de Búsqueda Híbrido BM25 + PageRank}
+	
+	\author{Diego Efraín González Camarillo (Matrícula: 202239847) \and Dylan Daza Celis (Matrícula: 202238050)}
+	\authorrunning{D. E. González Camarillo y D. Daza Celis}
+	
+	\institute{Facultad de Ciencias de la Computación, Benemérita Universidad Autónoma de Puebla (BUAP), Puebla, México\\
+		\email{diego.gonzalezcamar@alumno.buap.mx, dylan.dazac@alumno.buap.mx}}
+	
+	\maketitle
+	
+	\begin{abstract}
+		El presente documento describe de manera integral la arquitectura, el fundamento algorítmico y el flujo de ejecución del motor de búsqueda académico \textbf{Gideon}, desarrollado para la asignatura de Recuperación de la Información. El sistema implementa un esquema de clasificación híbrido que combina relevancia textual —mediante el modelo probabilístico Okapi BM25 enriquecido con cobertura de términos y coincidencia de frases en título y categoría— con autoridad estructural calculada sobre un grafo dirigido de hipervínculos utilizando el algoritmo PageRank. El motor opera en memoria principal sobre un corpus de documentos en español estructurados en formato JSON, exponiendo una API REST construida con FastAPI y una interfaz web interactiva desplegable detrás de un servidor Apache en entornos Linux/WSL. A lo largo de esta guía se detalla la estructura modular del código, las ecuaciones matemáticas de ponderación y el recorrido completo de una consulta desde la interacción del usuario hasta la presentación de los resultados ordenados.
+		
+		\keywords{Recuperación de la Información \and BM25 \and PageRank \and Índice Invertido \and FastAPI \and Arquitectura Web.}
+	\end{abstract}
+	
+	% ==============================================================================
+	\section{Introducción}
+	% ==============================================================================
+	
+	Un motor de búsqueda moderno no se limita a buscar coincidencias exactas de palabras dentro de archivos de texto; su propósito es estimar qué documentos satisfacen mejor la necesidad de información de un usuario y ordenarlos en pocos milisegundos. Para lograrlo, el proyecto \textbf{Gideon} integra dos dimensiones clásicas de la Recuperación de la Información (RI):
+	
+	\begin{enumerate}
+		\item \textbf{Relevancia textual (contenido):} Evalúa qué tan bien corresponden los términos de la consulta con el cuerpo, título y categoría de cada documento utilizando un índice invertido ponderado con \textbf{Okapi BM25}.
+		\item \textbf{Autoridad estructural (popularidad en el grafo):} Modela las referencias salientes (\texttt{outlinks}) entre documentos como una red dirigida y calcula la importancia global de cada nodo mediante \textbf{PageRank}.
+	\end{enumerate}
+	
+	Esta documentación tiene un doble objetivo: servir como referencia técnica formal en formato Springer LNCS y explicar de forma clara qué hace cada archivo del proyecto, cómo se construye el índice y qué ocurre paso a paso desde que una persona escribe una búsqueda en el navegador hasta que recibe la lista de resultados.
+	
+	% ==============================================================================
+	\section{Arquitectura del Proyecto y Organización de Archivos}
+	% ==============================================================================
+	
+	El proyecto sigue una separación clara entre la interfaz web (raíz), la lógica de recuperación (\texttt{aplicacion/}), los datos y documentos (\texttt{datos/}) y los scripts de operación (\texttt{scripts/}). Cabe señalar que, aunque los archivos y directorios están nombrados en español, las clases y métodos internos en Python conservan identificadores técnicos en inglés (\texttt{TextProcessor}, \texttt{SearchEngine}, \texttt{InvertedIndexBuilder}, \texttt{PageRankCalculator}) para mantener uniformidad sintáctica en el código. La Tabla~\ref{tab:archivos} resume la función de cada componente principal.
+	
+	\subsection{Arquitectura General de Despliegue}
+	
+	En producción (por ejemplo, sobre Debian en WSL), el sistema utiliza una arquitectura en capas donde Apache actúa como puerta de entrada en el puerto estándar 80 y delega las peticiones dinámicas de la API hacia FastAPI/Uvicorn en el puerto interno 8000, como se ilustra en la Figura~\ref{fig:arquitectura}.
+	
+	\begin{figure}[ht]
+		\centering
+		\shorthandoff{<>}
+		\resizebox{\linewidth}{!}{%
+			\begin{tikzpicture}[
+				>=Stealth,
+				box/.style={
+					rectangle,
+					draw=blue!55!black,
+					fill=blue!5,
+					rounded corners=4pt,
+					minimum width=3.1cm,
+					minimum height=1.35cm,
+					align=center,
+					font=\footnotesize
+				},
+				storage/.style={
+					cylinder,
+					shape border rotate=90,
+					aspect=0.22,
+					draw=teal!60!black,
+					fill=teal!6,
+					minimum width=2.9cm,
+					minimum height=1.35cm,
+					align=center,
+					font=\footnotesize
+				},
+				arrow/.style={-{Stealth[scale=1.05]}, thick, draw=black!75}
+				]
+				% Fila superior: Flujo Web / API
+				\node[box] (user) at (0, 0) {\textbf{Navegador Web}\\ \texttt{index.html}, \texttt{app.js}};
+				\node[box] (apache) at (5.4, 0) {\textbf{Apache HTTP (:80)}\\Archivos estáticos\\y Proxy \texttt{/api}, \texttt{/doc}};
+				\node[box] (fastapi) at (10.8, 0) {\textbf{FastAPI (:8000)}\\Uvicorn + \texttt{servidor.py}};
+				
+				% Fila inferior: Almacenamiento y Motor en RAM
+				\node[storage] (corpus) at (0, -3.2) {\texttt{datos/corpus/}\\ \texttt{doc\_*.json}};
+				\node[storage] (index) at (5.4, -3.2) {\texttt{datos/indice.json}\\Índice BM25 + PR};
+				\node[box] (engine) at (10.8, -3.2) {\textbf{SearchEngine (RAM)}\\ \texttt{motor\_busqueda.py}};
+				
+				% Conexiones horizontales superiores
+				\draw[arrow] (user.east) -- node[above=2pt, font=\scriptsize] {HTTP} (apache.west);
+				\draw[arrow] (apache.east) -- node[above=2pt, font=\scriptsize] {\texttt{ProxyPass}} (fastapi.west);
+				
+				% Conexión vertical FastAPI -> SearchEngine
+				\draw[arrow] (fastapi.south) -- node[left=3pt, font=\scriptsize, align=right] {ejecuta consulta\\(\texttt{/api/search})} (engine.north);
+				
+				% Conexiones horizontales inferiores
+				\draw[arrow, dashed] (corpus.east) -- node[above=2pt, font=\scriptsize] {indexa} node[below=2pt, font=\scriptsize, color=black!65] {(\emph{offline})} (index.west);
+				\draw[arrow] (index.east) -- node[above=2pt, font=\scriptsize] {carga al} node[below=2pt, font=\scriptsize] {iniciar} (engine.west);
+				
+				% Lectura directa de documento completo
+				\draw[arrow, draw=teal!60!black]
+				(fastapi.east) -- (12.8, 0) -- (12.8, -4.65)
+				-- node[below=2pt, font=\scriptsize] {lee documento completo bajo demanda (\texttt{/api/doc/\{doc\_id\}})} (0, -4.65)
+				-- (corpus.south);
+			\end{tikzpicture}%
+		}
+		\shorthandon{<>}
+		\caption{Arquitectura general de despliegue e interacción entre capas en Gideon.}
+		\label{fig:arquitectura}
+	\end{figure}
+	
+	% ==============================================================================
+	\section{Fundamento Teórico y Funcionamiento Interno}
+	% ==============================================================================
+	
+	Para entender cómo responde Gideon a una consulta en pocos milisegundos, es necesario distinguir dos momentos: el \textbf{procesamiento fuera de línea} (indexación previa) y el \textbf{procesamiento en línea} (búsqueda en tiempo real).
+	
+	\subsection{Preprocesamiento Lingüístico (\texttt{TextProcessor})}
+	
+	Tanto al indexar documentos como al recibir una consulta del usuario, el texto pasa exactamente por la misma canalización dentro de \texttt{aplicacion/procesador\_texto.py}:
+	
+	\begin{enumerate}
+		\item \textbf{Normalización a minúsculas:} Convierte todo el texto con \texttt{lower()} para unificar términos como \textit{Algoritmo} y \textit{algoritmo}.
+		\item \textbf{Limpieza léxica:} Aplica la expresión regular \verb|[^a-záéíóúüñ\s]| para eliminar signos de puntuación, números y símbolos especiales (el símbolo \verb|^| al inicio indica negación: sustituye todo carácter que no sea letra española o espacio), conservando acentos y la letra \texttt{ñ}.
+		\item \textbf{Tokenización y filtrado:} Separa el texto por espacios y elimina palabras de longitud menor o igual a 1 carácter, así como las palabras vacías (\emph{stopwords}) del español de NLTK (\textit{de, la, el, en, y}, etc.), que no aportan valor discriminativo.
+		\item \textbf{Reducción morfológica (\emph{Stemming}):} Utiliza \texttt{SnowballStemmer('spanish')} para reducir palabras a su raíz común (por ejemplo, \textit{neuronales} y \textit{neuronal} convergen a una misma raíz), mejorando la recuperación ante variaciones gramaticales.
+	\end{enumerate}
+	
+	\subsection{Índice Invertido y Ponderación BM25 (\texttt{InvertedIndexBuilder})}
+	
+	Un índice invertido funciona de manera análoga al índice analítico al final de un libro: en lugar de recorrer todo el corpus en cada búsqueda, almacena para cada raíz (\emph{término}) la lista de documentos donde aparece (\emph{postings}) junto con su peso precalculado. En la configuración actual (\texttt{datos/indice.json}), el sistema indexa 3\,000 documentos, un vocabulario de 4\,798 raíces únicas y una longitud promedio de 763.13 tokens por documento.
+	
+	En \texttt{aplicacion/constructor\_indice.py}, cada peso utiliza la fórmula probabilística \textbf{Okapi BM25} con parámetros estándar $k_1 = 1.5$ y $b = 0.75$:
+	
+	\begin{equation}
+		\text{BM25}(t, d) = \text{IDF}(t) \cdot \frac{\text{tf}_{t,d} \cdot (k_1 + 1)}{\text{tf}_{t,d} + k_1 \cdot \left(1 - b + b \cdot \frac{|d|}{\text{avgdl}}\right)}
+	\end{equation}
+	
+	donde $\text{tf}_{t,d}$ es la frecuencia del término $t$ en el documento $d$, $|d|$ es la longitud en tokens del documento, $\text{avgdl}$ es la longitud promedio de todo el corpus, y el factor de frecuencia inversa de documento $\text{IDF}(t)$ penaliza los términos demasiado comunes:
+	
+	\begin{equation}
+		\text{IDF}(t) = \ln\left(\frac{N - n_t + 0.5}{n_t + 0.5} + 1\right)
+	\end{equation}
+	
+	siendo $N$ el total de documentos y $n_t$ el número de documentos que contienen el término $t$.
+	
+	\subsection{Grafo de Enlaces y PageRank (\texttt{PageRankCalculator})}
+	
+	Cada documento JSON contiene una lista \texttt{outlinks} que apunta a otros documentos del corpus. En \texttt{aplicacion/calculador\_pagerank.py}, esta estructura se modela como un grafo dirigido $G=(V, E)$ mediante \texttt{networkx.DiGraph()}, descartando auto-enlaces y referencias inexistentes.
+	
+	El algoritmo PageRank simula a un navegador aleatorio que sigue enlaces con factor de amortiguamiento $d = 0.85$ (\texttt{alpha=0.85}, \texttt{max\_iter=100}, \texttt{tol=1e-6}). Un documento recibe mayor autoridad si es citado por muchos documentos o por documentos que a su vez poseen alta autoridad. Finalmente, las puntuaciones crudas se escalan al intervalo $[0, 1]$ mediante normalización min-max:
+	
+	\begin{equation}
+		\text{PR}_{\text{norm}}(d) = \frac{\text{PR}(d) - \min(\text{PR})}{\max(\text{PR}) - \min(\text{PR})}
+	\end{equation}
+	
+	\subsection{Fórmula de Ranking Híbrido (\texttt{SearchEngine})}
+	
+	Al ejecutar una búsqueda en \texttt{aplicacion/motor\_busqueda.py}, el sistema no solo suma los pesos BM25 acumulados (normalizados a $[0, 1]$ sobre los candidatos recuperados, denotados como $\text{BM25}_{\text{norm}}$), sino que calcula señales estructurales adicionales sobre el título y la categoría del documento:
+	
+	\begin{itemize}
+		\item $C_{\text{term}}$: proporción de términos únicos de la consulta presentes en el documento (\texttt{term\_coverage}).
+		\item $C_{\text{tít}}$ y $C_{\text{cat}}$: proporción de términos de la consulta que aparecen en el título o en la categoría (\texttt{title\_coverage}, \texttt{category\_coverage}).
+		\item $F_{\text{tít}}$ y $F_{\text{cat}}$: indicadores binarios ($0$ o $1$) que valen $1$ si la secuencia exacta de tokens de la consulta aparece como frase continua en el título o en la categoría (\texttt{\_contains\_phrase}).
+	\end{itemize}
+	
+	Con estas señales se conforma la puntuación textual combinada:
+	
+	\begin{equation}
+		\begin{split}
+			\text{Score}_{\text{texto}}(q, d) &= 0.45\,\text{BM25}_{\text{norm}} + 0.10\,C_{\text{term}} + 0.10\,C_{\text{tít}} \\
+			&\quad + 0.10\,C_{\text{cat}} + 0.10\,F_{\text{tít}} + 0.15\,F_{\text{cat}}
+		\end{split}
+	\end{equation}
+	
+	Finalmente, el parámetro configurable $\alpha \in [0, 1]$ (por defecto $\alpha = 0.80$) controla el balance entre relevancia textual y autoridad del grafo:
+	
+	\begin{equation}
+		\text{Score}_{\text{final}}(q, d) = \alpha \cdot \text{Score}_{\text{texto}}(q, d) + (1 - \alpha) \cdot \text{PR}_{\text{norm}}(d)
+	\end{equation}
+	
+	Cuando $\alpha = 1.0$, el ordenamiento depende exclusivamente de la relevancia textual; cuando $\alpha = 0.0$, depende únicamente de la autoridad PageRank.
+	
+	% ==============================================================================
+	\section{Flujo Completo de Ejecución y Procesamiento de Consultas}
+	% ==============================================================================
+	
+	\subsection{Fase 1: Arranque del Servidor}
+	
+	Al ejecutar \texttt{python -m scripts.iniciar\_servidor}, Uvicorn inicia la aplicación FastAPI definida en \texttt{aplicacion/servidor.py} escuchando en el host y puerto \texttt{0.0.0.0:8000}. Durante el ciclo de vida de arranque (\texttt{lifespan}), se instancia globalmente \texttt{SearchEngine}, el cual lee \texttt{datos/indice.json} una única vez desde disco y carga en memoria RAM el vocabulario invertido, las longitudes documentales, los metadatos (\texttt{title}, \texttt{category}, \texttt{snippet}, \texttt{title\_tokens}, \texttt{category\_tokens}) y el vector de PageRank. Mantener estas estructuras en RAM evita accesos repetidos a disco en cada consulta.
+	
+	\subsection{Fase 2: Recorrido de una Consulta en Tiempo Real}
+	
+	Cuando una persona utiliza el buscador, el flujo completo sigue la secuencia mostrada en la Figura~\ref{fig:flujo}:
+	
+	\begin{enumerate}
+		\item \textbf{Entrada del usuario:} El usuario escribe una consulta (ej. \textit{``redes neuronales''}) en \texttt{index.html} y opcionalmente ajusta el deslizador $\alpha$.
+		\item \textbf{Petición asíncrona:} \texttt{app.js} captura el evento y realiza una llamada \texttt{fetch} a \texttt{/api/search?q=...\&top\_k=15\&alpha=...}.
+		\item \textbf{Enrutamiento:} Si accede mediante el puerto 80, Apache intercepta el prefijo \texttt{/api} y reenvía la petición a FastAPI en \texttt{127.0.0.1:8000}.
+		\item \textbf{Validación y medición:} En \texttt{servidor.py}, FastAPI valida los parámetros (\texttt{q} no vacío, $1 \le \text{top\_k} \le 100$, $0 \le \alpha \le 1$), inicia un cronómetro de alta precisión (\texttt{time.perf\_counter()}) e invoca \texttt{engine.search(...)}.
+		\item \textbf{Tokenización y recuperación:} \texttt{SearchEngine} transforma la consulta con \texttt{TextProcessor.process(q)} y recorre los términos únicos en \texttt{self.vocabularies}, acumulando el peso BM25 de cada \texttt{posting} en un diccionario de candidatos.
+		\item \textbf{Normalización y puntuación híbrida:} Si existen candidatos, normaliza sus puntajes BM25 a $[0, 1]$, evalúa las coincidencias en título y categoría, combina con PageRank según $\alpha$, ordena descendentemente por \texttt{score\_final} (desempatando por \texttt{score\_bm25}) y recorta los primeros \texttt{top\_k} resultados.
+		\item \textbf{Respuesta y renderizado:} FastAPI devuelve un JSON con \texttt{query\_tokens}, \texttt{execution\_time\_ms} y \texttt{results}. Finalmente, \texttt{app.js} actualiza el indicador de latencia, muestra las raíces analizadas en el inspector NLP y construye las tarjetas visuales. Al hacer clic en un resultado, se consulta \texttt{/api/doc/\{doc\_id\}} para leer el JSON completo desde \texttt{datos/corpus/} y mostrarlo en el modal de lectura.
+	\end{enumerate}
+	
+	\begin{figure}[ht]
+		\centering
+		\shorthandoff{<>}
+		\begin{tikzpicture}[
+			node distance=0.45cm and 0.8cm,
+			startstop/.style={rectangle, rounded corners=8pt, draw=blue!60!black, fill=blue!10, minimum width=6.2cm, minimum height=0.6cm, align=center, font=\footnotesize},
+			process/.style={rectangle, draw=black!75, fill=gray!5, minimum width=6.2cm, minimum height=0.6cm, align=center, font=\footnotesize},
+			decision/.style={diamond, aspect=2.3, draw=orange!70!black, fill=orange!8, inner sep=1pt, align=center, font=\footnotesize},
+			arrow/.style={-{Stealth[scale=1.0]}, thick, draw=black!75}
+			]
+			\node[startstop] (n1) {1. Usuario escribe consulta $q$ y elige $\alpha$ en \texttt{index.html}};
+			\node[process, below=of n1] (n2) {2. \texttt{app.js} envía \texttt{GET /api/search?q=...\&alpha=...}};
+			\node[process, below=of n2] (n3) {3. Apache (:80) redirige hacia FastAPI (:8000) vía \texttt{ProxyPass}};
+			\node[process, below=of n3] (n4) {4. \texttt{TextProcessor.process(q)} limpia, filtra \emph{stopwords} y aplica \emph{stemming}};
+			\node[process, below=of n4] (n5) {5. Búsqueda en \texttt{vocabularies} (RAM) y suma de pesos BM25};
+			\node[decision, below=of n5] (n6) {¿Existen candidatos?};
+			\node[process, right=0.8cm of n6, minimum width=2.4cm] (empty) {Retorna lista\\vacía \texttt{[]}};
+			\node[process, below=of n6] (n7) {6. Normaliza BM25 $\in [0,1]$, suma señales de título/categoría y mezcla con PR ($\alpha$)};
+			\node[process, below=of n7] (n8) {7. Ordena descendentemente por \texttt{score\_final} y toma Top-$K$};
+			\node[startstop, below=of n8] (n9) {8. FastAPI retorna JSON y \texttt{app.js} renderiza tarjetas e inspector NLP};
+			
+			\draw[arrow] (n1) -- (n2);
+			\draw[arrow] (n2) -- (n3);
+			\draw[arrow] (n3) -- (n4);
+			\draw[arrow] (n4) -- (n5);
+			\draw[arrow] (n5) -- (n6);
+			\draw[arrow] (n6) -- node[above, font=\scriptsize] {No} (empty);
+			\draw[arrow] (n6) -- node[right, font=\scriptsize] {Sí} (n7);
+			\draw[arrow] (n7) -- (n8);
+			\draw[arrow] (n8) -- (n9);
+		\end{tikzpicture}
+		\shorthandon{<>}
+		\caption{Diagrama de flujo completo para el procesamiento de una consulta en Gideon.}
+		\label{fig:flujo}
+	\end{figure}
+	
+	% ==============================================================================
+	\section{Interfaz de Usuario y Ejemplo de Búsqueda}
+	% ==============================================================================
+	
+	La interfaz permite introducir consultas y revisar los documentos recuperados. A continuación se muestran la pantalla inicial, una búsqueda ya ejecutada y un ejemplo detallado con la consulta \textit{redes neuronales}.
+	
+	\subsection{Uso de la interfaz}
+	
+	La Figura~\ref{fig:pantalla-principal} muestra el estado inicial del buscador: el campo para escribir consultas, las búsquedas sugeridas y el acceso a las opciones de búsqueda.
+	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.92\linewidth,height=0.34\textheight,keepaspectratio]{primera.jpg}
+		\caption{Pantalla inicial de Gideon con el campo de consulta, sugerencias de búsqueda y acceso a las opciones de búsqueda.}
+		\label{fig:pantalla-principal}
+	\end{figure}
+	
+	En la Figura~\ref{fig:busqueda-realizada} se observa una consulta de ejemplo, \textit{historia de mexico}, junto con el total de resultados, la ponderación BM25/PageRank y las tarjetas de documentos recuperados.
+	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.92\linewidth,height=0.34\textheight,keepaspectratio]{segunda.jpg}
+		\caption{Resultados de \textit{historia de mexico}: se muestran 15 documentos, la ponderación BM25/PageRank y fragmentos con términos coincidentes resaltados.}
+		\label{fig:busqueda-realizada}
+	\end{figure}
+	
+	\subsection{Caso de búsqueda: \textit{redes neuronales}}
+	
+	Para ilustrar la recuperación temática, se ejecutó la consulta \textit{redes neuronales}. La Figura~\ref{fig:resultados-redes-neuronales} muestra 15 resultados con una ponderación de 80\,\% para BM25 y 20\,\% para PageRank. En las tarjetas, los términos de la consulta aparecen resaltados; entre los primeros resultados se encuentra el documento \texttt{doc\_1982}, sobre redes neuronales biológicas aplicadas a la atención selectiva.
+	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.92\linewidth,height=0.34\textheight,keepaspectratio]{tercera.jpg}
+		\caption{Búsqueda de \textit{redes neuronales}: el primer resultado visible es \texttt{doc\_1982}, y las coincidencias de la consulta se resaltan en los títulos.}
+		\label{fig:resultados-redes-neuronales}
+	\end{figure}
+	
+	% ==============================================================================
+	\section{Interfaz API REST y Endpoints}
+	% ==============================================================================
+	
+	El módulo \texttt{aplicacion/servidor.py} expone tanto los recursos estáticos de la interfaz web como los servicios de datos en formato JSON (Tabla~\ref{tab:endpoints}). Además, FastAPI genera documentación interactiva automática en \texttt{/docs}.
+	
+	% ==============================================================================
+	\section{Pruebas, Despliegue en Red Local y Conclusiones}
+	% ==============================================================================
+	
+	\subsection{Validación y Reconstrucción del Índice}
+	
+	Cuando se agregan o modifican documentos del corpus en \texttt{datos/corpus/}, es necesario ejecutar el comando \texttt{python -m scripts.reconstruir\_indice} para recalcular el grafo de PageRank, las ponderaciones BM25 y actualizar \texttt{datos/indice.json}. Posteriormente, las pruebas permiten comprobar que las consultas devuelven documentos relevantes, que el parámetro $\alpha$ modifica adecuadamente el ordenamiento y que el tiempo de respuesta en memoria se mantiene en el orden de milisegundos.
+	
+	\subsection{Despliegue en Red Local (Debian WSL y Windows)}
+	
+	Para exponer el buscador hacia otros dispositivos conectados a la misma red local (por ejemplo, teléfonos móviles o el equipo del evaluador durante una revisión presencial), el proyecto opera de forma conjunta entre Windows y el subsistema Debian en WSL siguiendo estos pasos generales:
+	
+	\begin{enumerate}
+		\item \textbf{Identificación de la IP interna de WSL y puerto activo:} Dentro de Debian se consulta la dirección IP asignada al entorno virtual (\texttt{hostname -I}) y se verifica que el servidor web Apache escuche en el puerto 80 (mediante \texttt{netstat -tuln}), configurado con \texttt{mod\_proxy} para redirigir las rutas \texttt{/api}, \texttt{/doc} y \texttt{/docs} hacia el puerto 8000.
+		\item \textbf{Redirección de puertos en Windows (\emph{Port Proxy}):} Desde PowerShell con privilegios de administrador se enlaza el puerto 80 del equipo anfitrión (\texttt{0.0.0.0:80}) hacia la IP interna de WSL mediante \texttt{netsh interface portproxy}. Dado que WSL puede renovar su IP virtual tras reiniciar Windows, este enlace se actualiza cuando cambia dicha dirección.
+		\item \textbf{Apertura del Firewall de Windows:} Se habilita una regla de entrada para tráfico TCP en el puerto local 80 con el fin de permitir conexiones externas desde la red Wi-Fi o Ethernet.
+		\item \textbf{Ejecución del motor e ingreso desde la red:} Con el servidor FastAPI activo mediante \texttt{python -m scripts.iniciar\_servidor} en el entorno virtual de Python, se consulta la dirección IPv4 del adaptador de red de Windows (\texttt{ipconfig}) para acceder desde cualquier navegador en la misma red mediante \texttt{http://<IPv4\_LAN>/}.
+	\end{enumerate}
+	
+	\subsection{Conclusiones}
+	
+	La arquitectura implementada en Gideon demuestra que es posible construir un motor de búsqueda completo, rápido y comprensible combinando principios fundamentales de Recuperación de la Información con tecnologías web modernas. La precomputación del índice invertido BM25 y del vector PageRank en \texttt{datos/indice.json}, sumada a la carga única en memoria RAM mediante FastAPI, permite resolver consultas híbridas sobre miles de documentos con latencias mínimas y total transparencia sobre cómo se calcula la relevancia de cada resultado.
+	
+	\begin{thebibliography}{4}
+		\bibitem{robertson2009}
+		Robertson, S., Zaragoza, H.: The Probabilistic Relevance Framework: BM25 and Beyond. Foundations and Trends in Information Retrieval \textbf{3}(4), 333--389 (2009)
+		
+		\bibitem{page1999}
+		Page, L., Brin, S., Motwani, R., Winograd, T.: The PageRank Citation Ranking: Bringing Order to the Web. Technical Report, Stanford InfoLab (1999)
+		
+		\bibitem{manning2008}
+		Manning, C.D., Raghavan, P., Schütze, H.: Introduction to Information Retrieval. Cambridge University Press (2008)
+		
+		\bibitem{tiangolo2024}
+		Ramírez, S.: FastAPI: Modern, fast (high-performance) web framework for building APIs with Python. \url{https://fastapi.tiangolo.com/}
+	\end{thebibliography}
+	
+	\clearpage
+	\section*{Tablas de referencia}
+	
+	\begin{table}[H]
+		\centering
+		\caption{Estructura modular y responsabilidad de los archivos del proyecto Gideon.}
+		\label{tab:archivos}
+		\footnotesize
+		\begin{tabular}{>{\ttfamily\raggedright\arraybackslash}p{4.8cm} >{\raggedright\arraybackslash}p{1.6cm} >{\raggedright\arraybackslash}p{4.8cm}}
+			\toprule
+			\textbf{Ruta / Archivo} & \textbf{Capa} & \textbf{Responsabilidad Principal} \\
+			\midrule
+			index.html & Frontend & Interfaz web, barra de búsqueda, deslizador $\alpha$, inspector de tokens y modal de lectura. \\
+			estilos.css & Frontend & Hoja de estilos con temas oscuro y claro, e imágenes de fondo (\texttt{header.png}, \texttt{footer.png}). \\
+			app.js & Frontend & Lógica en el navegador: captura eventos, consulta \texttt{/api/search} y renderiza resultados. \\
+			aplicacion/\newline procesador\_texto.py & Núcleo NLP & Clase \texttt{TextProcessor}: limpieza con expresiones regulares, \emph{stopwords} y \emph{stemming} en español. \\
+			aplicacion/\newline constructor\_indice.py & Indexación & Clase \texttt{InvertedIndexBuilder}: construye el índice invertido con pesos BM25 o TF-IDF. \\
+			aplicacion/\newline calculador\_pagerank.py & Grafo & Clase \texttt{PageRankCalculator}: arma el grafo dirigido en NetworkX y calcula PageRank. \\
+			aplicacion/\newline motor\_busqueda.py & Motor RI & Clase \texttt{SearchEngine}: carga \texttt{datos/indice.json} en RAM y calcula el ranking híbrido. \\
+			aplicacion/servidor.py & API Web & Servidor FastAPI: sirve recursos estáticos y expone los \emph{endpoints} REST de búsqueda y documentos. \\
+			scripts/\newline iniciar\_servidor.py & Operación & Punto de entrada para levantar Uvicorn en \texttt{0.0.0.0:8000}. \\
+			scripts/\newline reconstruir\_indice.py & Operación & Regenera \texttt{datos/indice.json} a partir de los documentos de \texttt{datos/corpus/}. \\
+			datos/corpus/ & Corpus & Colección fija de documentos JSON (\texttt{doc\_*.json}) con título, categoría, contenido y \texttt{outlinks}. \\
+			datos/indice.json & Índice & Índice invertido, longitudes de documentos, metadatos y puntajes PageRank precalculados. \\
+			pruebas/\newline test\_motor\_busqueda.py & Calidad & Pruebas unitarias y funcionales del motor de búsqueda. \\
+			\bottomrule
+		\end{tabular}
+	\end{table}
+	
+	\begin{table}[H]
+		\centering
+		\caption{Resumen de rutas y \emph{endpoints} disponibles en \texttt{servidor.py}.}
+		\label{tab:endpoints}
+		\small
+		\begin{tabular}{>{\ttfamily}p{1.2cm} >{\ttfamily\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{4.5cm}}
+			\toprule
+			\textbf{Método} & \textbf{Ruta} & \textbf{Parámetros} & \textbf{Descripción} \\
+			\midrule
+			GET & / & -- & Sirve la interfaz principal \texttt{index.html}. \\
+			GET & /estilos.css, /app.js & -- & Sirven estilos (incluye alias \texttt{/style.css}), scripts e imágenes (\texttt{logo.png}, \texttt{header.png}, \texttt{footer.png}). \\
+			GET & /api/status & -- & Devuelve estado del servicio, total de documentos y tamaño del vocabulario. \\
+			GET & /api/search & \texttt{q}, \texttt{top\_k}, \texttt{alpha} & Ejecuta el ranking híbrido y retorna resultados, puntajes y latencia en ms. \\
+			GET & /api/doc/\{doc\_id\} & \texttt{doc\_id} & Retorna el contenido íntegro desde \texttt{datos/corpus/}, conteo de palabras, \texttt{outlinks} y PageRank. \\
+			GET & /doc/\{doc\_id\} & \texttt{doc\_id} & Renderiza una vista HTML limpia de lectura individual para un documento. \\
+			\bottomrule
+		\end{tabular}
+	\end{table}
+	
+\end{document}

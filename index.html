@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<!-- Define la estructura de las vistas de inicio, resultados y lectura de documentos. -->
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gideon &bull; Motor de Búsqueda Académico</title>
+  <link rel="stylesheet" href="/estilos.css?v=20261130-estructura">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body class="home-mode">
+
+  <header class="browser-header">
+    <div class="header-inner">
+      <div class="header-left">
+        <div class="app-brand" onclick="goHome()" title="Ir al inicio de Gideon">
+          <div class="brand-glyph">
+            <img class="brand-logo" src="/logo.png" alt="Gideon">
+          </div>
+          <span class="brand-text">Gideon</span>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <div class="status-indicator-pill" id="server-status-pill" title="Servidor FastAPI conectado y listo">
+          <span class="status-ping"></span>
+          <span class="status-text">Online</span>
+          <span class="latency-divider">&bull;</span>
+          <span class="latency-text" id="live-latency">⚡ &lt;1 ms</span>
+        </div>
+
+        <button type="button" class="theme-toggle-btn" id="theme-toggle-btn" onclick="toggleTheme()" title="Cambiar tema Claro / Oscuro" aria-label="Cambiar tema">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+
+      </div>
+    </div>
+  </header>
+
+  <main class="viewport-main">
+    
+    <section id="home-view" class="home-container">
+      <div class="home-hero-block">
+        <h1 class="hero-title">
+          Gideon
+        </h1>
+        <p class="hero-tagline">
+          Busca, descubre y comprende información académica.
+        </p>
+      </div>
+
+      <form id="home-search-form" class="home-search-panel" onsubmit="event.preventDefault(); triggerSearch();">
+        <div class="omni-search-bar">
+          <svg class="search-lens-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input 
+            type="text" 
+            id="home-search-input" 
+            class="omni-input" 
+            placeholder="Escribe una consulta o pregunta académica..." 
+            autocomplete="off" 
+            autofocus
+          >
+          <button type="button" class="btn-input-clear" id="home-clear-btn" style="display: none;" onclick="clearSearch('home')" aria-label="Limpiar campo">&times;</button>
+          <button type="submit" class="btn-omni-action">
+            <span>Buscar</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+              <polyline points="12 5 19 12 12 19"></polyline>
+            </svg>
+          </button>
+        </div>
+
+        <div id="ranking-controls" class="ranking-controls" hidden>
+          <div class="control-ribbon-card">
+          <div class="ribbon-header">
+            <div class="ribbon-title-box">
+              <svg class="ribbon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+              <span class="ribbon-title">Ponderación Híbrida</span>
+              </div>
+            </div>
+            <div class="ribbon-alpha-badge" id="alpha-val-label">&alpha; = 0.80</div>
+
+          <div class="ribbon-slider-row">
+            <span class="slider-end-tag left">PageRank (0.0)</span>
+            <div class="slider-track-wrap">
+              <input 
+                type="range" 
+                id="alpha-slider" 
+                min="0.0" 
+                max="1.0" 
+                step="0.05" 
+                value="0.80" 
+                class="sleek-slider" 
+                oninput="updateAlphaLabel(this.value)"
+              >
+            </div>
+            <span class="slider-end-tag right">BM25 (1.0)</span>
+          </div>
+
+          <div class="ribbon-split-pills">
+            <div class="split-pill pr">
+              <span class="pill-dot pr"></span>
+              <span>PageRank (Autoridad): <strong id="pr-pct">20%</strong></span>
+            </div>
+            <div class="split-pill bm25">
+              <span class="pill-dot bm25"></span>
+              <span>BM25 (Relevancia): <strong id="bm25-pct">80%</strong></span>
+            </div>
+          </div>
+        </div>
+        </div>
+
+        <div class="search-suggestions-wrap">
+          <span class="suggestions-label">Búsquedas sugeridas:</span>
+          <div class="suggestions-chips">
+            <button type="button" class="sugg-chip" onclick="quickQuery('modelos de lenguaje')">modelos de lenguaje</button>
+            <button type="button" class="sugg-chip" onclick="quickQuery('geología planetaria')">geología planetaria</button>
+            <button type="button" class="sugg-chip" onclick="quickQuery('nutrición deportiva')">nutrición deportiva</button>
+            <button type="button" class="sugg-chip" onclick="quickQuery('trazado de rayos')">trazado de rayos</button>
+            <button type="button" class="sugg-chip" onclick="quickQuery('rutas de la seda')">rutas de la seda</button>
+          </div>
+          <button type="button" class="ranking-toggle" id="ranking-toggle" aria-expanded="false" aria-controls="ranking-controls" onclick="toggleRankingControls()">
+            <svg class="ranking-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"></path>
+              <circle cx="12" cy="12" r="2.5"></circle>
+            </svg>
+            <span>Mostrar opciones de búsqueda</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <section id="results-view" class="results-layout" style="display: none;">
+      
+      <div class="serp-top-bar">
+        <div class="serp-bar-inner">
+          <div class="serp-brand-home" onclick="goHome()" title="Volver al inicio">
+            <span class="serp-brand-name">Gideon</span>
+          </div>
+
+          <form class="serp-search-form" onsubmit="event.preventDefault(); triggerSearch();">
+            <div class="serp-search-box">
+              <svg class="serp-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input type="text" id="top-search-input" class="serp-input" autocomplete="off" placeholder="Buscar en el índice...">
+              <button type="button" class="btn-input-clear sm" id="top-clear-btn" onclick="clearSearch('top')">&times;</button>
+              <button type="submit" class="btn-serp-go" aria-label="Buscar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+              </button>
+            </div>
+          </form>
+
+          <button type="button" class="serp-ranking-toggle" id="serp-ranking-toggle" aria-expanded="false" aria-label="Mostrar ponderación de resultados" onclick="toggleSerpRankingControls()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"></path>
+              <circle cx="12" cy="12" r="2.5"></circle>
+            </svg>
+          </button>
+
+          <div class="serp-alpha-control" id="serp-alpha-control" hidden>
+            <div class="serp-alpha-labels">
+              <span class="serp-alpha-tag">Balance &alpha;:</span>
+              <strong class="serp-alpha-num" id="top-alpha-val">0.80</strong>
+            </div>
+            <input 
+              type="range" 
+              id="top-alpha-slider" 
+              min="0.0" 
+              max="1.0" 
+              step="0.05" 
+              value="0.80" 
+              class="sleek-slider sm" 
+              oninput="syncAlphaAndSearch(this.value)"
+            >
+            <div class="serp-alpha-breakdown">
+              <span>BM25: <b id="top-bm25-pct">80%</b></span>
+              <span>PR: <b id="top-pr-pct">20%</b></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="serp-main-content">
+        
+        <div class="serp-summary-bar">
+          <div id="results-meta" class="summary-text">Cargando resultados...</div>
+        </div>
+
+        <div id="nlp-inspector-panel" class="nlp-panel-collapsible" style="display: none;">
+          <div class="nlp-panel-inner">
+            <div class="nlp-header">
+              <span class="nlp-badge-tech">NLTK Spanish Pipeline</span>
+              <span class="nlp-title">Pipeline de Preprocesamiento NLP Aplicado:</span>
+            </div>
+            <div class="nlp-steps-row">
+              <div class="nlp-step-item">
+                <span class="step-num">1</span>
+                <span class="step-desc">Normalización &amp; Minúsculas</span>
+              </div>
+              <div class="nlp-step-item">
+                <span class="step-num">2</span>
+                <span class="step-desc">Filtrado Regex (á-ú, ñ)</span>
+              </div>
+              <div class="nlp-step-item">
+                <span class="step-num">3</span>
+                <span class="step-desc">Stopwords eliminadas</span>
+              </div>
+              <div class="nlp-step-item active">
+                <span class="step-num">4</span>
+                <span class="step-desc">Snowball Stemming</span>
+              </div>
+            </div>
+            <div class="nlp-tokens-display">
+              <span class="tokens-label">Stems generados para búsqueda:</span>
+              <div class="tokens-list" id="nlp-tokens-list">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="results-list" class="serp-cards-stack">
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+
+  <div id="doc-modal" class="modal-layer" style="display: none;" onclick="closeModal(event)">
+    <div class="modal-frame" onclick="event.stopPropagation()">
+      <div class="modal-head">
+        <div class="modal-doc-identity">
+          <span id="modal-doc-id" class="doc-code-badge">DOC_0000</span>
+          <h2 id="modal-title" class="doc-title-heading">Título del Documento</h2>
+        </div>
+        <button class="modal-close-trigger" onclick="closeDocModal()" aria-label="Cerrar modal">&times;</button>
+      </div>
+
+      <div class="modal-scroll-pane">
+        <div class="modal-pills-bar">
+          <span class="meta-pill" id="modal-word-count">1,000 palabras</span>
+          <span class="meta-pill" id="modal-outlinks-count">0 enlaces</span>
+          <span class="meta-pill pr" id="modal-pagerank-val">PageRank: 0.0000</span>
+        </div>
+
+        <div class="modal-outlinks-box">
+          <div class="outlinks-box-header">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+            </svg>
+            <span>Enlaces salientes en el Grafo (Outlinks PageRank):</span>
+          </div>
+          <div id="modal-outlinks-list" class="outlinks-pill-container"></div>
+        </div>
+
+        <hr class="modal-hr">
+        <div class="modal-prose" id="modal-content"></div>
+      </div>
+
+      <div class="modal-foot">
+        <button class="btn-modal-dismiss" onclick="closeDocModal()">Cerrar Lectura</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="browser-footer">
+    <div class="footer-wrap">
+      <span><strong>Gideon</strong> &bull; v2.5 &bull; Sistema de Recuperación de la Información &bull; 9no Semestre BUAP FCC</span>
+      <span>Indexación BM25 + Grafo PageRank con NetworkX</span>
+    </div>
+  </footer>
+
+  <script src="/app.js?v=20261130-alpha-80"></script>
+</body>
+</html>
